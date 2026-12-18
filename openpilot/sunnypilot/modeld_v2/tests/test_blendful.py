@@ -112,11 +112,15 @@ class TestBlendful(OpenpilotTestCase):
     assert abs(out[-1]) < 1e-6
 
   def test_curve_correction_keeps_some_smoothing(self):
-    # Carnival fork: the correction target is never passed through unsmoothed, even in a curve
+    # Carnival fork: gentle curves at 40+ mph keep 0.25 s of smoothing; slow turns and sharp curves stay stock
     bf = Blendful()
     targets = iter([1e-3, -1e-3] * 50)
     bf._target = lambda *a: next(targets)
-    for v, k, tau in ((20.0, 0.002, 0.25), (20.0, 0.0, 0.5)):  # 0.8 m/s^2 curve, then straight
+    cases = ((20.0, 0.002, 0.25),  # 45 mph, 0.8 m/s^2: gentle curve, smoothed
+             (20.0, 0.0, 0.5),     # straight: stock 0.5 s
+             (8.0, 0.02, 0.0),     # 18 mph, 1.3 m/s^2: slow turn, stock (no smoothing)
+             (20.0, 0.005, 0.0))   # 45 mph, 2.0 m/s^2: sharp curve, stock (no smoothing)
+    for v, k, tau in cases:
       bf.smooth = 0.0
       bf.update(frame(k=k), v, True, k)
-      assert abs(abs(bf.smooth) - 1e-3 * DT_MDL / (DT_MDL + tau)) < 1e-9
+      assert abs(abs(bf.smooth) - 1e-3 * DT_MDL / (DT_MDL + tau)) < 1e-9, (v, k)
