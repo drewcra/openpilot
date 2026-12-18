@@ -110,3 +110,13 @@ class TestBlendful(OpenpilotTestCase):
     assert self.bf.trust == 0.0
     assert abs(out[0]) < abs(start)
     assert abs(out[-1]) < 1e-6
+
+  def test_curve_correction_keeps_some_smoothing(self):
+    # Carnival fork: the correction target is never passed through unsmoothed, even in a curve
+    bf = Blendful()
+    targets = iter([1e-3, -1e-3] * 50)
+    bf._target = lambda *a: next(targets)
+    for v, k, tau in ((20.0, 0.002, 0.25), (20.0, 0.0, 0.5)):  # 0.8 m/s^2 curve, then straight
+      bf.smooth = 0.0
+      bf.update(frame(k=k), v, True, k)
+      assert abs(abs(bf.smooth) - 1e-3 * DT_MDL / (DT_MDL + tau)) < 1e-9

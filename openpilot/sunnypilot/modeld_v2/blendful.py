@@ -18,6 +18,11 @@ MIN_SPEED = 5.0  # m/s
 LINE_STD = (0.2, 0.6)
 POINT_STD = 0.1
 YIELD = (0.2, 0.45)
+# Carnival fork: keep some smoothing on the correction in curves. Stock smoothing is 0.5 s on straights but
+# fell to 0 s above 0.53 m/s^2, so in gentle 40-45 mph curves the frame-to-frame lane fit went straight to the
+# wheel and added about as much wiggle as the model's own (route 26: 0.22 deg -> about 0.16 deg estimated at 40-50 mph with 0.25 s).
+# Only this lane-centering nudge is smoothed; the model's own curvature is untouched, so turn-in is not delayed.
+CURVE_SMOOTHING = 0.25  # s
 X_IDXS = np.array(ModelConstants.X_IDXS)
 
 
@@ -36,7 +41,7 @@ class Blendful:
     self.l_prob = 0.0
     self.r_prob = 0.0
     self.model_curvature = 0.0
-    self.smooth = 0.0 # smooths the correction target below .53 lat accel
+    self.smooth = 0.0 # smooths the correction target: 0.5 s below .18 lat accel, CURVE_SMOOTHING above .53
     self.curvature = 0.0
 
   def update(self, model_output: dict[str, np.ndarray], v_ego: float, active: bool, model_curvature: float, enabled: bool = True) -> float:
@@ -53,7 +58,7 @@ class Blendful:
       self.lane_width.initialized = False
       self.going_around = False
     target = 0.0 if fading else self._target(model_output, v_ego, model_curvature)
-    target = self.smooth = self.smooth + (target - self.smooth) * DT_MDL / (DT_MDL + np.interp(abs(model_curvature) * v_ego ** 2, [0.18, 0.53], [0.5, 0.0]))
+    target = self.smooth = self.smooth + (target - self.smooth) * DT_MDL / (DT_MDL + np.interp(abs(model_curvature) * v_ego ** 2, [0.18, 0.53], [0.5, CURVE_SMOOTHING]))
     build = 0.5 / max(v_ego, 1.0) ** 2 * DT_MDL  # jerk over 1 second
     release = (0.5 if fading else 2.0) / max(v_ego, 1.0) ** 2 * DT_MDL  # lets go fast, but past zero it builds like any other pull
     k = self.curvature
