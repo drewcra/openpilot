@@ -124,3 +124,16 @@ class TestBlendful(OpenpilotTestCase):
       bf.smooth = 0.0
       bf.update(frame(k=k), v, True, k)
       assert abs(abs(bf.smooth) - 1e-3 * DT_MDL / (DT_MDL + tau)) < 1e-9, (v, k)
+
+  def test_lone_centre_line_assumes_a_narrow_lane(self):
+    # Carnival fork: centered in a 3.0 m lane with only the left line visible, Blendful must not push toward the road edge
+    push = drive(self.bf, 5.0, v=11.0, width=3.0, probs=(0.9, 0.05))
+    assert self.bf.trust > 0.3
+    assert np.abs(push).max() < 1e-3
+
+  def test_measured_width_replaces_the_default(self):
+    # both lines clear: the real width is learned and still used once the right line disappears
+    drive(self.bf, 5.0, width=3.6)
+    assert abs(self.bf.lane_width.x - 3.6) < 0.01
+    push = drive(self.bf, 5.0, width=3.6, probs=(0.9, 0.05))
+    assert np.abs(push).max() < 1e-3

@@ -10,7 +10,13 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot.modeld_v2.constants import ModelConstants
 
-LANE_WIDTH_DEFAULT = 3.6  # m
+# Carnival fork: assume a 3.0 m lane, not the stock 3.6 m, until both lines have been clear enough to measure it.
+# This width is all Blendful has when only the centre line is visible, and it is forgotten below 11 mph or when
+# disengaged. On narrow roads without an edge line the model put the lane at 2.8-2.9 m, so 3.6 m steered the van
+# toward the right road edge and mailboxes (route 2c, takeover at 24 mph). In closed-loop sim on that road, 3.0 m
+# moved the closest right-edge gap from 6 to 12 in with no centre line crossings; 2.8 m sat closer to oncoming
+# traffic for no gain. Roads with both lines clear still use the measured width.
+LANE_WIDTH_DEFAULT = 3.0  # m
 LANE_WIDTH_CLIP = (2.8, 4.5)  # m
 LOOKAHEAD_TIME = 1.5  # s
 MIN_LOOKAHEAD = 10.0  # m
