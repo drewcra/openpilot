@@ -8,7 +8,7 @@ import numpy as np
 
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.sunnypilot.modeld_v2.blendful import Blendful
+from openpilot.sunnypilot.modeld_v2.blendful import Blendful, HIGHWAY_RIGHT_SHIFT, highway_right_shift
 from openpilot.sunnypilot.modeld_v2.constants import ModelConstants
 
 X = np.array(ModelConstants.X_IDXS)
@@ -40,7 +40,7 @@ class TestBlendful(OpenpilotTestCase):
     self.bf = Blendful()
 
   def test_centered_adds_nothing(self):
-    push = drive(self.bf, 5.0)
+    push = drive(self.bf, 5.0, v=15.0)  # below the speeds where the highway right shift starts
     assert self.bf.trust > 0.9
     assert np.abs(push).max() < 1e-3
 
@@ -133,7 +133,21 @@ class TestBlendful(OpenpilotTestCase):
 
   def test_measured_width_replaces_the_default(self):
     # both lines clear: the real width is learned and still used once the right line disappears
-    drive(self.bf, 5.0, width=3.6)
+    drive(self.bf, 5.0, v=15.0, width=3.6)
     assert abs(self.bf.lane_width.x - 3.6) < 0.01
-    push = drive(self.bf, 5.0, width=3.6, probs=(0.9, 0.05))
+    push = drive(self.bf, 5.0, v=15.0, width=3.6, probs=(0.9, 0.05))
     assert np.abs(push).max() < 1e-3
+
+  def test_highway_right_shift(self):
+    # Carnival fork: at 50+ mph in a wide lane Blendful settles HIGHWAY_RIGHT_SHIFT right of centre (right = +)
+    push = drive(self.bf, 5.0, v=23.0)
+    assert push[-1] > 0.0
+    shifted = drive(Blendful(), 5.0, v=23.0, center=-HIGHWAY_RIGHT_SHIFT)
+    assert abs(shifted[-1]) < 2e-3  # already sitting right of centre by the shift: nothing left to add once the width is learned
+
+  def test_highway_right_shift_stays_off_elsewhere(self):
+    assert highway_right_shift(25.0, 3.3, 0.0) == HIGHWAY_RIGHT_SHIFT
+    for v, width, lat_accel in ((17.0, 3.3, 0.0),   # 38 mph
+                                (25.0, 2.9, 0.0),   # narrow lane
+                                (25.0, 3.3, 1.5)):  # firm curve
+      assert highway_right_shift(v, width, lat_accel) == 0.0, (v, width, lat_accel)

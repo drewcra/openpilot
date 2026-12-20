@@ -19,6 +19,14 @@ from openpilot.sunnypilot.modeld_v2.constants import ModelConstants
 LANE_WIDTH_DEFAULT = 3.0  # m
 LANE_WIDTH_CLIP = (2.8, 4.5)  # m
 LOOKAHEAD_TIME = 1.5  # s
+# Carnival fork: at highway speed aim slightly right of the lane centre, for more room to oncoming traffic. At 54 mph
+# with oncoming cars the driver kept easing the van about 5 in right of where Blendful centered it (route 2f).
+# A CameraOffset would also move the van in slow turns and narrow lanes, where it already touches the right line, so
+# this fades in from 40 to 47 mph, only in lanes wider than about 3 m, and fades out in firm curves.
+HIGHWAY_RIGHT_SHIFT = 0.10  # m
+HIGHWAY_SHIFT_SPEEDS = (17.9, 21.0)  # m/s, 40 -> 47 mph
+HIGHWAY_SHIFT_LANE_WIDTHS = (2.95, 3.15)  # m
+HIGHWAY_SHIFT_LAT_ACCEL = (0.5, 1.2)  # m/s^2
 MIN_LOOKAHEAD = 10.0  # m
 MIN_SPEED = 5.0  # m/s
 LINE_STD = (0.2, 0.6)
@@ -39,6 +47,11 @@ X_IDXS = np.array(ModelConstants.X_IDXS)
 
 def curve_smoothing(v_ego: float, lat_accel: float) -> float:
   return CURVE_SMOOTHING * float(np.interp(v_ego, CURVE_SMOOTHING_SPEEDS, [0.0, 1.0]) * np.interp(lat_accel, CURVE_SMOOTHING_LAT_ACCEL, [1.0, 0.0]))
+
+
+def highway_right_shift(v_ego: float, lane_width: float, lat_accel: float) -> float:
+  return HIGHWAY_RIGHT_SHIFT * float(np.interp(v_ego, HIGHWAY_SHIFT_SPEEDS, [0.0, 1.0]) * np.interp(lane_width, HIGHWAY_SHIFT_LANE_WIDTHS, [0.0, 1.0]) *
+                                     np.interp(lat_accel, HIGHWAY_SHIFT_LAT_ACCEL, [1.0, 0.0]))
 
 
 class Blendful:
@@ -123,6 +136,8 @@ class Blendful:
     l_var = stds[1, win] ** 2 / max(l_prob, 1e-4)
     r_var = stds[2, win] ** 2 / max(r_prob, 1e-4)
     center = (r_var * (lines[1, win] + half_width) + l_var * (lines[2, win] - half_width)) / (l_var + r_var)
+    shift = highway_right_shift(v_ego, self.lane_width.x, abs(model_curvature) * v_ego ** 2)
+    center = center + shift
     weight = 1.0 / (l_var * r_var / (l_var + r_var) + POINT_STD ** 2)
 
     # Fit curvature to place the plant in center: e ~ dk x^2 / 2
@@ -133,7 +148,7 @@ class Blendful:
 
     # A model planning to end up further from its usual spot in the lane than the plant is now is likely going around something
     hw_now = np.clip(lines[2, 0] - lines[1, 0], *LANE_WIDTH_CLIP) / 2 if l_prob * r_prob > 0.5 else self.lane_width.x / 2
-    center_now = (l_prob * (lines[1, 0] + hw_now) + r_prob * (lines[2, 0] - hw_now)) / (l_prob + r_prob)
+    center_now = (l_prob * (lines[1, 0] + hw_now) + r_prob * (lines[2, 0] - hw_now)) / (l_prob + r_prob) + shift
     plan_y = np.interp(lookahead, model_output['plan'][0, :, 0], model_output['plan'][0, :, 1])
     offset = plan_y - np.interp(lookahead, x, center)
     if min(gone) > 0.5:  # both lines gone: turns, intersections, relearn ideal model position
