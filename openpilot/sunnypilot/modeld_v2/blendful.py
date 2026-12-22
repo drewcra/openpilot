@@ -42,6 +42,12 @@ YIELD = (0.2, 0.45)
 CURVE_SMOOTHING = 0.25  # s
 CURVE_SMOOTHING_SPEEDS = (11.2, 17.9)  # m/s, 25 -> 40 mph
 CURVE_SMOOTHING_LAT_ACCEL = (1.0, 1.5)  # m/s^2, gentle curves only
+# Carnival fork: below this trust the correction may only shrink, so a lane fit that is falling apart cannot steer the van.
+# Stock applied that whenever trust fell at all. In a bend it slips a little nearly every frame (0.9999 to 0.9996), which
+# held the correction at zero while the van cut the corner: route 34, 29 and 32 mph right bends, over 2 ft past the line
+# with both lines clear. In closed-loop sim this cut inside line crossings in firm 30-45 mph curves from 7.1 to 2.2%,
+# with no practical change at 45-80 mph. The wheel moves 12-16% more in firm curves below 45 mph.
+LET_GO_TRUST = 0.5
 X_IDXS = np.array(ModelConstants.X_IDXS)
 
 
@@ -173,7 +179,7 @@ class Blendful:
     else:
       lane_trust *= np.interp(swerve, (YIELD[0] / 2, YIELD[0]), [1.0, 0.0]) if self.going_around else np.interp(away, YIELD, [1.0, 0.0])
 
-    if lane_trust < self.trust:
+    if lane_trust < min(self.trust, LET_GO_TRUST):
       dk = float(np.clip(dk, min(self.dk, 0.0), max(self.dk, 0.0)))
     self.trust = lane_trust if lane_trust < self.trust else self.trust + (lane_trust - self.trust) * DT_MDL / (1.5 + DT_MDL)
     self.dk = dk

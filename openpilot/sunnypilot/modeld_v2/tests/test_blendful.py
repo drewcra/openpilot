@@ -8,7 +8,7 @@ import numpy as np
 
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.sunnypilot.modeld_v2.blendful import Blendful, HIGHWAY_RIGHT_SHIFT, highway_right_shift
+from openpilot.sunnypilot.modeld_v2.blendful import Blendful, HIGHWAY_RIGHT_SHIFT, LET_GO_TRUST, highway_right_shift
 from openpilot.sunnypilot.modeld_v2.constants import ModelConstants
 
 X = np.array(ModelConstants.X_IDXS)
@@ -89,13 +89,27 @@ class TestBlendful(OpenpilotTestCase):
     assert abs(push[-1]) < 0.01
 
   def test_fit_does_not_grow_while_trust_falls(self):
+    # Carnival fork: only once trust is really low, see LET_GO_TRUST
     drive(self.bf, 5.0, center=0.3)
-    for i in range(40):
+    checked = 0
+    for i in range(80):
       dk, trust = self.bf.dk, self.bf.trust
-      p = 0.9 - 0.02 * i
-      self.bf.update(frame(center=0.3, plan=-0.02 * i, probs=(p, p)), 20.0, True, 0.0)
-      if self.bf.trust < trust:
+      p = max(0.9 - 0.02 * i, 0.05)
+      self.bf.update(frame(center=0.3 + 0.004 * i, probs=(p, p)), 20.0, True, 0.0)
+      if self.bf.trust < min(trust, LET_GO_TRUST):
+        checked += 1
         assert abs(self.bf.dk) <= abs(dk) + 1e-12
+    assert checked > 5
+
+  def test_corrects_while_trust_slips_slightly_in_a_bend(self):
+    # Carnival fork: both lines clear, trust slipping a hair every frame, van cutting a 1.5 m/s^2 right bend at 30 mph
+    k, v = 0.0083, 13.4
+    drive(self.bf, 20.0, v=v, k=k, center=0.1, probs=(0.99, 0.99))
+    for i in range(40):
+      p = 0.99 - 0.002 * (i + 1)
+      push = self.bf.update(frame(k=k, center=0.1 - 0.015 * (i + 1), probs=(p, p)), v, True, k) * v ** 2
+    assert self.bf.trust > 0.9
+    assert push < -0.05  # back toward the lane centre on the left
 
   def test_toggle_off_returns_zero_and_resets(self):
     drive(self.bf, 5.0, center=0.5)
