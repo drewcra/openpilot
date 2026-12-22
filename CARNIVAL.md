@@ -1,12 +1,13 @@
 # 2027 Kia Carnival Hybrid (HDA II) on sunnypilot: changes and test results
 
-As of December 20, 2026. This is a personal test fork for one van. Nobody else has reviewed it, except that the cut-out fix (change 1) is now submitted to sunnypilot as [pull request #619](https://github.com/sunnypilot/opendbc/pull/619).
+As of December 22, 2026. This is a personal test fork for one van. Nobody else has reviewed it, except that the cut-out fix (change 1) is now submitted to sunnypilot as [pull request #619](https://github.com/sunnypilot/opendbc/pull/619).
 
 **Short version**
 
-- The steering cut-outs around 53-54 mph are gone. Stock software blocked 5,940 steering messages over five drives. The fork has blocked none while steering at speed on the drives reviewed so far, including more than 21 minutes at 52.7-54.7 mph.
+- The steering cut-outs around 53-54 mph are gone. Stock software blocked 5,940 steering messages over five drives. The fork has blocked none while steering at speed on the drives reviewed so far, including more than 31 minutes at 52.7-54.7 mph.
 - The wheel now reaches 95-99% of the requested curvature. It was 76-95% before, and worst at highway speed.
-- Slow, sharp curves are still not reliable, and there is almost no data above 55 mph.
+- The first real highway drive went well: about 25 engaged minutes above 55 mph, up to 76 mph.
+- Slow, sharp curves are still not reliable. A flaw found in Blendful explains many of the cut corners. The fix (change 10) works in simulation but has not been driven yet.
 
 > **Please do not install this on another car.** It changes the panda's vehicle model and how hard the driver must push to take over. The values come from one Carnival.
 
@@ -18,13 +19,13 @@ As of December 20, 2026. This is a personal test fork for one van. Nobody else h
 | Device | comma four |
 | Base | sunnypilot `618f893`, opendbc `75f8592` (`hkg-angle-steering-2025`) |
 | Driving model | Smoked Cheddar |
-| Settings | Blendful on, camera offset -0.02 m, live-learned steering delay (about 0.29 s) |
+| Settings | Blendful on, camera offset -0.02 m, live-learned steering delay (about 0.3 s), automatic slowing for curves on (change 11) |
 
 **Code:** [openpilot changes](https://github.com/drewcra/openpilot/compare/stock...kctest) and [opendbc changes](https://github.com/drewcra/opendbc/compare/75f8592e5d33573128f2031935563608a3b2d168...kctest)
 
 ## Changes
 
-Every opendbc behavior change below applies only to the Carnival. The two Blendful changes are not limited by car.
+Every opendbc behavior change below applies only to the Carnival. The Blendful changes are not limited by car.
 
 ### 1. Panda vehicle model: fixes the cut-outs
 
@@ -96,7 +97,7 @@ No center line crossings in that test. Roads with both lines visible at 30-50 mp
 
 **On the road (December 20):** the 3.0 m value was never in use above 40 mph, because Blendful had measured the real lane by then. It was in use for about 2 minutes at 30-40 mph. On the same roads in the same direction, the van was no closer to the center line than on December 18.
 
-### 8. Blendful: slightly right of center at highway speed (installed December 20, not yet driven)
+### 8. Blendful: slightly right of center at highway speed (installed December 20)
 
 **Problem:** On a two-lane road at 54 mph with oncoming cars, the van sat centered in its lane, and the driver kept easing it about 5 in to the right.
 
@@ -113,11 +114,40 @@ Simulated on 12 minutes of earlier 45-54 mph driving across four drives, curves 
 | Gentle right curves: closest to right line | 1.1 in | 0.2 in | 0.7 in |
 | Narrow lanes | unchanged | unchanged | more right-line touches |
 
-No new line crossings. The shift is smaller than the 5 in the driver chose because many of those roads have narrower lanes, where it is only partly active. It is untested above 55 mph.
+No new line crossings. The shift is smaller than the 5 in the driver chose because many of those roads have narrower lanes, where it is only partly active.
+
+**On the road (December 21-22):** where the shift was active, the van sat about 3-5 in further from the center line than the change on nearby stretches without it, compared by GPS with earlier drives. One earlier drive did not fit that pattern. The cost was one right-line touch of about 4 in, for under a second. At 62-70 mph the van sat about 31 in from the left line and 19 in from the right.
+
+**Known flaw:** the shift also fades out in left curves, which is where the van tends to cut toward oncoming traffic.
 
 ### 9. Firmware versions
 
 Added the 2027 Carnival Hybrid HDA II camera and radar versions so the van is recognized.
+
+### 10. Blendful: keep correcting in bends (installed December 22, not yet driven)
+
+**Problem:** When Blendful's trust in the lane lines falls, it lets its correction shrink but not grow. That makes sense when the lines are disappearing. But the rule applied to any drop, even from 0.9999 to 0.9996. In a bend, trust slips a little in nearly every frame, so the correction stayed at zero while the van cut the corner. In two right bends at about 30 mph, the van went more than 2 ft over the right line with both lines clearly visible and no correction at all.
+
+**Change:** The rule applies only when trust is below 0.5. The code is stock Blendful, so other cars may be affected too.
+
+Simulated on recorded video from seven drives:
+
+| Time over the inside line | Before | After |
+|---|---|---|
+| Gentle curves, 9-20 mph | 23% | 0% |
+| Firm curves, 20-30 mph | 13% | 8.5% |
+| Firm curves, 30-45 mph | 7.1% | 2.2% |
+| 45-80 mph | 0-1.3% | practically unchanged |
+
+In simulation, one of the two bends improved from 19 to 10 in over the line, and the other from 10 in over to 5 in clear.
+
+**Trade-off:** the wheel moves about 12-16% more in firm curves below 45 mph. The slow-speed samples are small (10-60 s each). When the model steers around something, Blendful still lets go as before, checked with synthetic cases at 22-67 mph.
+
+### 11. Automatic slowing for curves (settings only, on since December 22)
+
+sunnypilot's Intelligent Cruise Button Management and Smart Cruise Control Vision are switched on. The comma lowers the set speed before a curve by pressing the cruise buttons, then restores it.
+
+**On the road:** the van accepts the button presses. It slowed from 50 to 34 mph for one set of curves and from 65 to 47 mph on an exit ramp. It reacts late, so the driver must be ready to brake. It works only while cruise is engaged.
 
 ## Drives on December 19 (before change 7)
 
@@ -146,7 +176,27 @@ At three slow spots the driver took over, as expected:
 | Sharp right bend by a crosswalk, about 16 mph | Headed for the curb | Same as above. Simulation with changes 2, 3 and 7 undone was no better |
 | Residential S-curves, about 20 mph | Up to 9 in over the center line | The model cut the corner; Blendful pushed back at full trust but too gently |
 
+## Drives on December 21 (with change 8)
+
+About 32 minutes engaged, up to 55 mph:
+
+- No blocked steering messages while steering.
+- **One important takeover:** a sharp right curve at 49 mph needed about 3.9 m/s² of lateral acceleration, above the 3.6 m/s² safety limit. Steering was held at the limit for about 1.4 s and the van began to drift toward the center line. The driver took over. The limit is deliberately unchanged; this led to change 11.
+- The van went 3-5 in over the center line in two left curves at 37 and 49 mph.
+
+## Drives on December 22 (with changes 8 and 11, before change 10)
+
+About 70 minutes engaged, up to 76 mph, including the first real highway driving:
+
+- No steering cut-outs. Two blocked messages were logged at the moment steering was switched off.
+- At 62-70 mph (17 minutes) the van practically never touched a line.
+- In the left lane of the highway it stayed centered.
+- Once, at 73 mph, the driver nudged left while passing a semi. The van then sat up to 8 in over the left edge line for about 3 s before returning.
+- Low-speed corners were still the weak point, which led to change 10.
+
 ## Tried and not adopted
+
+- **A keep-right rule:** aims for 8 in from the right line above 40 mph and holds it through left curves, with safeguards for road edges and for a lane on the right. In simulation it cut the time within 12 in of the center line from 2.3 to 0.4%, but raised the time over the right line from 0.9 to 2.3%. On hold while changes 10 and 11 are tested.
 
 - **Shorter steering delay (0.20 and 0.15 s):** no practical difference at 30-60 mph in simulation with Blendful on.
 - **Other driving models:** 81 were screened in a simulator built on recorded drives. Smoked Cheddar was the best centered on highway straights in the final comparison. North Dakota v2 was better in slow curves but less centered at speed. No model avoided every center line crossing.
@@ -158,16 +208,17 @@ At three slow spots the driver took over, as expected:
 
 ## Known limits
 
-- **Below 30 mph:** the van can cut sharp curves, sometimes over the center line, and can head for the curb in sharp bends without lane lines. In every case traced, the model itself planned that path. None of the changes here fixes it, and undoing them does not help either. A newer driving model is the most likely real fix.
+- **Below 30 mph:** the van can cut sharp curves, sometimes over the center line, and can head for the curb in sharp bends without lane lines. The model itself plans a tight line there, and until change 10 Blendful often failed to push back. An earlier version of this report blamed the model alone; that was incomplete. Change 10 should help where lane lines are visible, but not where there are none.
 - **About 40-45 mph:** it can still touch the inside line.
 - **Low sun or missing lines:** several models, including Smoked Cheddar, left the lane at one low-sun curve in simulation. Blendful cannot help when it cannot see lines.
-- **Above 55 mph:** only seconds of data.
+- **Sharp curves at speed:** a curve that needs more than 3.6 m/s² cannot be followed. The driver must slow down or take over.
+- **Above 55 mph:** about 25 minutes of data, from one day.
 
 ## How it was tested
 
 - **Road:** full logs from the van, checking blocked messages, lane position and driver takeovers.
 - **Road positions:** drives were matched by GPS so that the same road in the same direction could be compared before and after a change.
 - **Simulation:** closed-loop runs on the van's recorded video, some of them on the comma four itself with sunnypilot's own Blendful code. These are good for comparing settings, but exact inches are approximate.
-- **Unit tests:** the last full opendbc test run on record (6,036 passed) was before changes 2 and 4 and the final values in change 3. Those were covered by 24 targeted tests on the device. All 14 Blendful tests pass.
+- **Unit tests:** the last full opendbc test run on record (6,036 passed) was before changes 2 and 4 and the final values in change 3. Those were covered by 24 targeted tests on the device. All 15 Blendful tests pass. One stock test was narrowed to match change 10.
 
 Analysis, code and this report were prepared with Claude Code and tested on the road by the van's owner.
