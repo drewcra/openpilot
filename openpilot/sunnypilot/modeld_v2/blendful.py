@@ -48,6 +48,15 @@ CURVE_SMOOTHING_LAT_ACCEL = (1.0, 1.5)  # m/s^2, gentle curves only
 # with both lines clear. In closed-loop sim this cut inside line crossings in firm 30-45 mph curves from 7.1 to 2.2%,
 # with no practical change at 45-80 mph. The wheel moves 12-16% more in firm curves below 45 mph.
 LET_GO_TRUST = 0.5
+# Carnival fork: left-line floor. When the left line is seen clearly and the van's left side is close to it, the push
+# away from that line keeps at least this much trust, whatever the one-line half weight or the going-around yield say.
+# Why: route 3a, 39 mph, 12 s within 1-8 in of the centre line with both lines seen, because going_around had latched
+# and held trust at 0; nine shorter cases at 33-52 mph where the right line was faint and trust was 0-0.5.
+# It only ever adds push to the right, and only above 30 mph, so slow manoeuvres around parked cars are untouched.
+LEFT_FLOOR_PROB = 0.7
+LEFT_FLOOR_GAP = (0.20, 0.40)  # m from the van's left side to the line: full floor at 8 in, none at 16 in
+LEFT_FLOOR_SPEEDS = (12.5, 14.5)  # m/s, 28 -> 32 mph
+VAN_LEFT = 0.95  # m from the camera to the van's left side
 X_IDXS = np.array(ModelConstants.X_IDXS)
 
 
@@ -125,6 +134,11 @@ class Blendful:
     if lone_weight > 0.5 and lane_trust < self.line_trust:
       lane_trust = self.line_trust + (lane_trust - self.line_trust) * DT_MDL / (lone_weight - 0.5 + DT_MDL)
     self.line_trust = lane_trust
+    left_floor = 0.0
+    if l_prob > LEFT_FLOOR_PROB:
+      left_floor = l_prob * float(np.interp(-lines[1, 0] - VAN_LEFT, LEFT_FLOOR_GAP, [1.0, 0.0]) * np.interp(v_ego, LEFT_FLOOR_SPEEDS, [0.0, 1.0]))
+    if lane_trust <= 0.0 and left_floor > 0.0:
+      lane_trust = 1e-3  # keep fitting: the floor below decides
     if lane_trust <= 0.0:
       self.trust = 0.0
       return 0.0
@@ -179,6 +193,8 @@ class Blendful:
     else:
       lane_trust *= np.interp(swerve, (YIELD[0] / 2, YIELD[0]), [1.0, 0.0]) if self.going_around else np.interp(away, YIELD, [1.0, 0.0])
 
+    if dk > 0.0:  # positive pushes right, away from the left line
+      lane_trust = max(lane_trust, left_floor)
     if lane_trust < min(self.trust, LET_GO_TRUST):
       dk = float(np.clip(dk, min(self.dk, 0.0), max(self.dk, 0.0)))
     self.trust = lane_trust if lane_trust < self.trust else self.trust + (lane_trust - self.trust) * DT_MDL / (1.5 + DT_MDL)

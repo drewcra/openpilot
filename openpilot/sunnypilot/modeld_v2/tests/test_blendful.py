@@ -165,3 +165,36 @@ class TestBlendful(OpenpilotTestCase):
                                 (25.0, 2.9, 0.0),   # narrow lane
                                 (25.0, 3.3, 1.5)):  # firm curve
       assert highway_right_shift(v, width, lat_accel) == 0.0, (v, width, lat_accel)
+
+  def test_left_floor_holds_off_a_clear_centre_line(self):
+    # Carnival fork: 40 mph, van's left side 4 in from a clear left line, model planning to go further left.
+    # Going-around must not silence the push back to the right (route 3a, 12 s beside the centre line at trust 0).
+    v = 18.0
+    drive(self.bf, 6.0, v=v, width=3.0)
+    push = drive(self.bf, 4.0, v=v, width=3.0, center=0.45, plan=-0.8)
+    assert self.bf.trust > 0.6
+    assert push[-1] > 0.05  # + is right, away from the line
+
+  def test_left_floor_only_above_30_mph_and_only_near_the_line(self):
+    slow = Blendful()
+    drive(slow, 6.0, v=11.0, width=3.0)
+    drive(slow, 4.0, v=11.0, width=3.0, center=0.45, plan=-0.8)  # 25 mph: free to go around a parked car
+    assert slow.trust < 0.05
+    roomy = Blendful()
+    drive(roomy, 6.0, v=18.0, width=3.6)
+    drive(roomy, 4.0, v=18.0, width=3.6, plan=-0.8)  # 33 in from the line
+    assert roomy.trust < 0.05
+
+  def test_left_floor_never_pulls_toward_the_line(self):
+    # van right of centre, model going around something on the left by moving right: yield exactly as before
+    drive(self.bf, 6.0, v=18.0, width=3.0)
+    push = drive(self.bf, 3.0, v=18.0, width=3.0, plan=0.8)
+    assert self.bf.going_around
+    assert self.bf.trust < 0.05
+    assert abs(push[-1]) < 0.01
+
+  def test_left_floor_needs_a_clear_line(self):
+    faint = Blendful()
+    drive(faint, 6.0, v=18.0, width=3.0, probs=(0.5, 0.5))
+    drive(faint, 4.0, v=18.0, width=3.0, center=0.45, plan=-0.8, probs=(0.5, 0.5))
+    assert faint.trust < 0.3
