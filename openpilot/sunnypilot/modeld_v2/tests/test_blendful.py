@@ -8,7 +8,7 @@ import numpy as np
 
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.sunnypilot.modeld_v2.blendful import Blendful, HIGHWAY_RIGHT_SHIFT, HIGHWAY_SHIFT_FAST, LET_GO_TRUST, highway_right_shift
+from openpilot.sunnypilot.modeld_v2.blendful import Blendful, EDGE_MIN_HALF, HIGHWAY_RIGHT_SHIFT, HIGHWAY_SHIFT_FAST, LET_GO_TRUST, highway_right_shift
 from openpilot.sunnypilot.modeld_v2.constants import ModelConstants
 
 X = np.array(ModelConstants.X_IDXS)
@@ -206,3 +206,29 @@ class TestBlendful(OpenpilotTestCase):
     drive(faint, 6.0, v=18.0, width=3.0, probs=(0.5, 0.5))
     drive(faint, 4.0, v=18.0, width=3.0, center=0.45, plan=-0.8, probs=(0.5, 0.5))
     assert faint.trust < 0.3
+
+  def _edge_push(self, left, edge, std=0.1, probs=(0.95, 0.05), v=18.0, seconds=6.0):
+    # straight road, left line `left` m and right road edge `edge` m from the camera (right = +)
+    bf = Blendful()
+    f = frame(center=1.5 - left, width=3.0, probs=probs)
+    f['road_edges'] = np.zeros((1, 2, 33, 2))
+    f['road_edges'][0, 0, :, 0], f['road_edges'][0, 1, :, 0] = -left - 3.0, edge
+    f['road_edges_stds'] = np.full((1, 2, 33, 2), std)
+    return np.array([bf.update(f, v, True, 0.0) for _ in range(int(seconds / DT_MDL))])[-1] * v ** 2
+
+  def test_shares_a_narrow_road_without_a_right_line(self):
+    # Carnival fork: 40 mph, 2.6 m from the centre line to the road edge
+    assert self._edge_push(1.2, 1.4) > 0.0             # nearer the line than the edge: still pushed right
+    assert abs(self._edge_push(1.3, 1.3)) < 1e-3       # in the middle: nothing to add
+    assert self._edge_push(1.4, 1.2) < 0.0             # nearer the edge: eased back left
+    assert self._edge_push(1.4, 1.2, std=0.9) > 0.0    # edge not seen clearly: as before
+
+  def test_road_edge_never_brings_the_van_close_to_the_centre_line(self):
+    assert abs(self._edge_push(EDGE_MIN_HALF, 0.9)) < 1e-3
+    assert self._edge_push(EDGE_MIN_HALF - 0.1, 0.9) > 0.0  # even with the edge right there
+
+  def test_road_edge_changes_nothing_with_room_or_a_right_line(self):
+    for left, edge, probs in ((1.2, 3.0, (0.95, 0.05)),   # wide shoulder
+                              (1.4, 1.2, (0.95, 0.95))):  # right line clear
+      # tolerance: the line filters start from zero, so the right line takes a moment to count as clear
+      assert abs(self._edge_push(left, edge, probs=probs) - self._edge_push(left, edge, std=9.0, probs=probs)) < 1e-4

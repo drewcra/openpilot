@@ -69,6 +69,14 @@ LEFT_FLOOR_PROB = 0.7
 LEFT_FLOOR_GAP = (0.40, 0.55)  # m from the van's left side to the line: full floor at 16 in, none at 22 in
 LEFT_FLOOR_SPEEDS = (12.5, 14.5)  # m/s, 28 -> 32 mph
 VAN_LEFT = 0.95  # m from the camera to the van's left side
+# Carnival fork: share a narrow road. With only the left line visible the target comes from an assumed lane width, which
+# knows nothing about where the pavement ends. On a narrow back road with no right line (route 40, 11-20 min, 33-50 mph)
+# that target, held by the left-line floor, was often past the middle of the room there was, and the driver pushed back
+# to the left 20 times. When the right road edge is seen clearly and the right line is not, the target now stops halfway
+# between the left line and the road edge. It never aims closer to the left line than EDGE_MIN_HALF.
+EDGE_STD = (0.3, 0.7)  # m, road edge uncertainty: full effect below, none above
+EDGE_LINE_PROB = (0.3, 0.7)  # needs the left line, and fades out as the right line becomes clear
+EDGE_MIN_HALF = VAN_LEFT + 0.25  # m from the left line to the camera: 10 in from the line to the van's side
 X_IDXS = np.array(ModelConstants.X_IDXS)
 
 
@@ -120,6 +128,16 @@ class Blendful:
     self.curvature = float(np.clip(target, max(k - release, -build) if k > 0 else k - build, min(k + release, build) if k < 0 else k + build))
     return self.curvature
 
+  def _share_road(self, model_output: dict[str, np.ndarray], left: np.ndarray, center: np.ndarray, at: float, idx) -> np.ndarray:
+    if 'road_edges' not in model_output or 'road_edges_stds' not in model_output:
+      return center
+    edge = model_output['road_edges'][0, 1, :, 0]
+    std = np.interp(at, X_IDXS, model_output['road_edges_stds'][0, 1, :, 0])
+    weight = float(np.interp(std, EDGE_STD, [1.0, 0.0]) * np.interp(self.l_prob, EDGE_LINE_PROB, [0.0, 1.0]) *
+                   np.interp(self.r_prob, EDGE_LINE_PROB, [1.0, 0.0]))
+    limit = left[idx] + np.maximum((edge[idx] - left[idx]) / 2, EDGE_MIN_HALF)
+    return center - weight * np.maximum(center - limit, 0.0)
+
   def _target(self, model_output: dict[str, np.ndarray], v_ego: float, model_curvature: float) -> float:
     lookahead = max(v_ego * LOOKAHEAD_TIME, MIN_LOOKAHEAD)
     lines = model_output['lane_lines'][0, :, :, 0]
@@ -169,7 +187,7 @@ class Blendful:
     r_var = stds[2, win] ** 2 / max(r_prob, 1e-4)
     center = (r_var * (lines[1, win] + half_width) + l_var * (lines[2, win] - half_width)) / (l_var + r_var)
     shift = highway_right_shift(v_ego, self.lane_width.x, abs(model_curvature) * v_ego ** 2)
-    center = center + shift
+    center = self._share_road(model_output, lines[1], center + shift, 0.5 * lookahead, win)
     weight = 1.0 / (l_var * r_var / (l_var + r_var) + POINT_STD ** 2)
 
     # Fit curvature to place the plant in center: e ~ dk x^2 / 2
@@ -181,6 +199,7 @@ class Blendful:
     # A model planning to end up further from its usual spot in the lane than the plant is now is likely going around something
     hw_now = np.clip(lines[2, 0] - lines[1, 0], *LANE_WIDTH_CLIP) / 2 if l_prob * r_prob > 0.5 else self.lane_width.x / 2
     center_now = (l_prob * (lines[1, 0] + hw_now) + r_prob * (lines[2, 0] - hw_now)) / (l_prob + r_prob) + shift
+    center_now = float(self._share_road(model_output, lines[1], center_now, 0.5 * lookahead, 0))
     plan_y = np.interp(lookahead, model_output['plan'][0, :, 0], model_output['plan'][0, :, 1])
     offset = plan_y - np.interp(lookahead, x, center)
     if min(gone) > 0.5:  # both lines gone: turns, intersections, relearn ideal model position
