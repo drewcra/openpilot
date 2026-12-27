@@ -23,7 +23,10 @@ LOOKAHEAD_TIME = 1.5  # s
 # with oncoming cars the driver kept easing the van about 5 in right of where Blendful centered it (route 2f).
 # A CameraOffset would also move the van in slow turns and narrow lanes, where it already touches the right line, so
 # this fades in from 40 to 47 mph, only in lanes wider than about 3 m, and fades out in firm curves.
-HIGHWAY_RIGHT_SHIFT = 0.10  # m
+# Raised from 0.10 to 0.20 m for two-lane roads with oncoming trucks, at the driver's request. In closed-loop sim at
+# 47-59 mph the typical gap to the left line went from 30 to 33 in and to the right line from 19 to 16 in (worst 5%:
+# 12 to 10 in), with no added wheel movement.
+HIGHWAY_RIGHT_SHIFT = 0.20  # m
 HIGHWAY_SHIFT_SPEEDS = (17.9, 21.0)  # m/s, 40 -> 47 mph
 HIGHWAY_SHIFT_LANE_WIDTHS = (2.95, 3.15)  # m
 HIGHWAY_SHIFT_LAT_ACCEL = (0.5, 1.2)  # m/s^2
@@ -53,8 +56,11 @@ LET_GO_TRUST = 0.5
 # Why: route 3a, 39 mph, 12 s within 1-8 in of the centre line with both lines seen, because going_around had latched
 # and held trust at 0; nine shorter cases at 33-52 mph where the right line was faint and trust was 0-0.5.
 # It only ever adds push to the right, and only above 30 mph, so slow manoeuvres around parked cars are untouched.
+# The band was 8-16 in at first. On a road with only a centre line (route 3e, 33-35 mph) trust sat at the one-line
+# half weight and the van rode 10-14 in from that line for 21 s. With full floor out to 16 in, closed-loop sim cut the
+# time within 12 in of the line there from 42% to 5%, and changed nothing on 16 min of other roads at 31-73 mph.
 LEFT_FLOOR_PROB = 0.7
-LEFT_FLOOR_GAP = (0.20, 0.40)  # m from the van's left side to the line: full floor at 8 in, none at 16 in
+LEFT_FLOOR_GAP = (0.40, 0.55)  # m from the van's left side to the line: full floor at 16 in, none at 22 in
 LEFT_FLOOR_SPEEDS = (12.5, 14.5)  # m/s, 28 -> 32 mph
 VAN_LEFT = 0.95  # m from the camera to the van's left side
 X_IDXS = np.array(ModelConstants.X_IDXS)
