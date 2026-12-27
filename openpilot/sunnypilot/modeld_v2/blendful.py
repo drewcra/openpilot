@@ -27,6 +27,12 @@ LOOKAHEAD_TIME = 1.5  # s
 # 47-59 mph the typical gap to the left line went from 30 to 33 in and to the right line from 19 to 16 in (worst 5%:
 # 12 to 10 in), with no added wheel movement.
 HIGHWAY_RIGHT_SHIFT = 0.20  # m
+# Above freeway speed the shift eases back to 0.10 m, the value already driven there. Roads with oncoming traffic are
+# nearly all posted at 55 mph or less; on a divided highway the driver does not want the van leaning toward the lane
+# on its right while in the left lane. In closed-loop sim at 65-70 mph the gap to the right line went from 18 to 20 in
+# and to the left line from 34 to 32 in, with nothing changed below 60 mph and no step through the fade.
+HIGHWAY_SHIFT_FAST = 0.10  # m
+HIGHWAY_SHIFT_FAST_SPEEDS = (26.8, 29.5)  # m/s, 60 -> 66 mph
 HIGHWAY_SHIFT_SPEEDS = (17.9, 21.0)  # m/s, 40 -> 47 mph
 HIGHWAY_SHIFT_LANE_WIDTHS = (2.95, 3.15)  # m
 HIGHWAY_SHIFT_LAT_ACCEL = (0.5, 1.2)  # m/s^2
@@ -71,7 +77,7 @@ def curve_smoothing(v_ego: float, lat_accel: float) -> float:
 
 
 def highway_right_shift(v_ego: float, lane_width: float, lat_accel: float) -> float:
-  return HIGHWAY_RIGHT_SHIFT * float(np.interp(v_ego, HIGHWAY_SHIFT_SPEEDS, [0.0, 1.0]) * np.interp(lane_width, HIGHWAY_SHIFT_LANE_WIDTHS, [0.0, 1.0]) *
+  return float(np.interp(v_ego, HIGHWAY_SHIFT_FAST_SPEEDS, [HIGHWAY_RIGHT_SHIFT, HIGHWAY_SHIFT_FAST])) * float(np.interp(v_ego, HIGHWAY_SHIFT_SPEEDS, [0.0, 1.0]) * np.interp(lane_width, HIGHWAY_SHIFT_LANE_WIDTHS, [0.0, 1.0]) *
                                      np.interp(lat_accel, HIGHWAY_SHIFT_LAT_ACCEL, [1.0, 0.0]))
 
 

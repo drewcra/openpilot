@@ -8,7 +8,7 @@ import numpy as np
 
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.sunnypilot.modeld_v2.blendful import Blendful, HIGHWAY_RIGHT_SHIFT, LET_GO_TRUST, highway_right_shift
+from openpilot.sunnypilot.modeld_v2.blendful import Blendful, HIGHWAY_RIGHT_SHIFT, HIGHWAY_SHIFT_FAST, LET_GO_TRUST, highway_right_shift
 from openpilot.sunnypilot.modeld_v2.constants import ModelConstants
 
 X = np.array(ModelConstants.X_IDXS)
@@ -158,6 +158,14 @@ class TestBlendful(OpenpilotTestCase):
     assert push[-1] > 0.0
     shifted = drive(Blendful(), 5.0, v=23.0, center=-HIGHWAY_RIGHT_SHIFT)
     assert abs(shifted[-1]) < 2e-3  # already sitting right of centre by the shift: nothing left to add once the width is learned
+
+  def test_highway_right_shift_eases_at_freeway_speed(self):
+    # Carnival fork: full shift up to 60 mph, easing to HIGHWAY_SHIFT_FAST by 66 mph, with no step in between
+    assert highway_right_shift(26.8, 3.3, 0.0) == HIGHWAY_RIGHT_SHIFT
+    assert abs(highway_right_shift(29.5, 3.3, 0.0) - HIGHWAY_SHIFT_FAST) < 1e-9
+    assert abs(highway_right_shift(33.0, 3.3, 0.0) - HIGHWAY_SHIFT_FAST) < 1e-9  # 74 mph
+    shifts = [highway_right_shift(v, 3.3, 0.0) for v in np.arange(26.0, 31.0, 0.1)]
+    assert np.all(np.diff(shifts) <= 1e-12) and np.abs(np.diff(shifts)).max() < 0.005
 
   def test_highway_right_shift_stays_off_elsewhere(self):
     assert highway_right_shift(25.0, 3.3, 0.0) == HIGHWAY_RIGHT_SHIFT
