@@ -76,7 +76,10 @@ VAN_LEFT = 0.95  # m from the camera to the van's left side
 # between the left line and the road edge. It never aims closer to the left line than EDGE_MIN_HALF.
 EDGE_STD = (0.3, 0.7)  # m, road edge uncertainty: full effect below, none above
 EDGE_LINE_PROB = (0.3, 0.7)  # needs the left line, and fades out as the right line becomes clear
-EDGE_MIN_HALF = VAN_LEFT + 0.25  # m from the left line to the camera: 10 in from the line to the van's side
+# 14 in rather than 10 in, because oncoming traffic matters more than the road edge: in closed-loop sim on route 40 it
+# brought time over the centre line back to what it was without this rule (0.6%, against 0.9% at 10 in), and time past
+# the road edge was still 5.9% instead of 9.9% (4.1% at 10 in).
+EDGE_MIN_HALF = VAN_LEFT + 0.3556  # m from the left line to the camera: 14 in from the line to the van's side
 X_IDXS = np.array(ModelConstants.X_IDXS)
 
 

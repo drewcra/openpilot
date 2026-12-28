@@ -217,11 +217,11 @@ class TestBlendful(OpenpilotTestCase):
     return np.array([bf.update(f, v, True, 0.0) for _ in range(int(seconds / DT_MDL))])[-1] * v ** 2
 
   def test_shares_a_narrow_road_without_a_right_line(self):
-    # Carnival fork: 40 mph, 2.6 m from the centre line to the road edge
-    assert self._edge_push(1.2, 1.4) > 0.0             # nearer the line than the edge: still pushed right
-    assert abs(self._edge_push(1.3, 1.3)) < 1e-3       # in the middle: nothing to add
-    assert self._edge_push(1.4, 1.2) < 0.0             # nearer the edge: eased back left
-    assert self._edge_push(1.4, 1.2, std=0.9) > 0.0    # edge not seen clearly: as before
+    # Carnival fork: 40 mph, 2.8 m from the centre line to the road edge
+    assert self._edge_push(1.3, 1.5) > 0.0             # nearer the line than the edge: still pushed right
+    assert abs(self._edge_push(1.4, 1.4)) < 1e-3       # in the middle: nothing to add
+    assert self._edge_push(1.45, 1.35) < 0.0           # nearer the edge: eased back left
+    assert self._edge_push(1.45, 1.35, std=0.9) > 0.0  # edge not seen clearly: as before
 
   def test_road_edge_never_brings_the_van_close_to_the_centre_line(self):
     assert abs(self._edge_push(EDGE_MIN_HALF, 0.9)) < 1e-3
