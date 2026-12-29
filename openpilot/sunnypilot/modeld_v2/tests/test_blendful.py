@@ -8,7 +8,7 @@ import numpy as np
 
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.sunnypilot.modeld_v2.blendful import Blendful, EDGE_MIN_HALF, HIGHWAY_RIGHT_SHIFT, HIGHWAY_SHIFT_FAST, LET_GO_TRUST, highway_right_shift
+from openpilot.sunnypilot.modeld_v2.blendful import Blendful, EDGE_MIN_HALF, SHOULDER_SHIFT, shoulder_shift, HIGHWAY_RIGHT_SHIFT, HIGHWAY_SHIFT_FAST, LET_GO_TRUST, highway_right_shift
 from openpilot.sunnypilot.modeld_v2.constants import ModelConstants
 
 X = np.array(ModelConstants.X_IDXS)
@@ -232,3 +232,30 @@ class TestBlendful(OpenpilotTestCase):
                               (1.4, 1.2, (0.95, 0.95))):  # right line clear
       # tolerance: the line filters start from zero, so the right line takes a moment to count as clear
       assert abs(self._edge_push(left, edge, probs=probs) - self._edge_push(left, edge, std=9.0, probs=probs)) < 1e-4
+
+  def _settled(self, room, std=0.1, probs=(0.95, 0.95), v=24.0, offset=0.0):
+    # 3.4 m lane, road edge `room` m beyond the right line, van `offset` m right of the lane centre: push after 12 s
+    bf = Blendful()
+    f = frame(center=-offset, width=3.4, probs=probs)
+    f['road_edges'] = np.zeros((1, 2, 33, 2))
+    f['road_edges'][0, 0, :, 0], f['road_edges'][0, 1, :, 0] = -5.0 - offset, 1.7 - offset + room
+    f['road_edges_stds'] = np.full((1, 2, 33, 2), std)
+    return np.array([bf.update(f, v, True, 0.0) for _ in range(int(12 / DT_MDL))])[-1] * v ** 2
+
+  def test_shoulder_shift_aims_further_right(self):
+    # Carnival fork: 54 mph with a shoulder: settles HIGHWAY_RIGHT_SHIFT + SHOULDER_SHIFT right of centre
+    assert abs(self._settled(1.5, offset=HIGHWAY_RIGHT_SHIFT + SHOULDER_SHIFT)) < 2e-3
+    assert self._settled(1.5, offset=HIGHWAY_RIGHT_SHIFT) > 5e-3
+
+  def test_shoulder_shift_needs_room_and_a_clear_edge(self):
+    for kw in ({'room': 0.2}, {'room': 1.5, 'std': 0.9}):
+      assert abs(self._settled(offset=HIGHWAY_RIGHT_SHIFT, **kw)) < 2e-3, kw
+
+  def test_shoulder_shift_stays_off_elsewhere(self):
+    assert shoulder_shift(24.0, 3.3, 0.0, 1.0) == SHOULDER_SHIFT
+    assert shoulder_shift(24.0, 2.95, 0.0, 1.0) == SHOULDER_SHIFT  # a shoulder makes up for a slightly narrow lane
+    for v, width, lat_accel in ((17.0, 3.3, 0.0),   # 38 mph
+                                (29.6, 3.3, 0.0),   # 66 mph
+                                (24.0, 2.7, 0.0),   # narrow lane
+                                (24.0, 3.3, 1.5)):  # firm curve
+      assert shoulder_shift(v, width, lat_accel, 1.0) == 0.0, (v, width, lat_accel)

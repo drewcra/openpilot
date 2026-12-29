@@ -33,6 +33,17 @@ HIGHWAY_RIGHT_SHIFT = 0.20  # m
 # and to the left line from 34 to 32 in, with nothing changed below 60 mph and no step through the fade.
 HIGHWAY_SHIFT_FAST = 0.10  # m
 HIGHWAY_SHIFT_FAST_SPEEDS = (26.8, 29.5)  # m/s, 60 -> 66 mph
+# Another 0.20 m where there is room beyond the right line (a shoulder). On Dec 28 (routes 43, 45: rural two-lane roads
+# with oncoming trucks) the driver nudged the van right about 31 times above 45 mph, from 25 to 36 in off the centre line.
+# Needs a clear right line and a clearly seen road edge beyond it, and is gone by freeway speed. It also works in lanes
+# a little narrower than HIGHWAY_SHIFT_LANE_WIDTHS, because the shoulder is the margin there.
+# Closed-loop sim on 19 min of road, Dec 25-28: typical gap to the centre line on two-lane roads up 3-6 in (Dec 28
+# highway 25 -> 31 in, right line 16 -> 10 in), no change above 66 mph. 0.10 m gave only 1-3 in.
+# It does not know about cyclists, walkers or stopped cars on the shoulder.
+SHOULDER_SHIFT = 0.20  # m
+SHOULDER_LANE_WIDTHS = (2.75, 2.90)  # m
+SHOULDER_ROOM = (0.3, 0.6)  # m from the right line to the road edge: none below, full above
+SHOULDER_TAU = 2.0  # s, the seen edge jumps at driveways
 HIGHWAY_SHIFT_SPEEDS = (17.9, 21.0)  # m/s, 40 -> 47 mph
 HIGHWAY_SHIFT_LANE_WIDTHS = (2.95, 3.15)  # m
 HIGHWAY_SHIFT_LAT_ACCEL = (0.5, 1.2)  # m/s^2
@@ -92,6 +103,11 @@ def highway_right_shift(v_ego: float, lane_width: float, lat_accel: float) -> fl
                                      np.interp(lat_accel, HIGHWAY_SHIFT_LAT_ACCEL, [1.0, 0.0]))
 
 
+def shoulder_shift(v_ego: float, lane_width: float, lat_accel: float, room: float) -> float:
+  shift = SHOULDER_SHIFT * room * np.interp(v_ego, HIGHWAY_SHIFT_SPEEDS, [0.0, 1.0]) * np.interp(v_ego, HIGHWAY_SHIFT_FAST_SPEEDS, [1.0, 0.0])
+  return float(shift * np.interp(lane_width, SHOULDER_LANE_WIDTHS, [0.0, 1.0]) * np.interp(lat_accel, HIGHWAY_SHIFT_LAT_ACCEL, [1.0, 0.0]))
+
+
 class Blendful:
   def __init__(self):
     self.lane_width = FirstOrderFilter(LANE_WIDTH_DEFAULT, 10.0, DT_MDL, initialized=False)
@@ -99,6 +115,7 @@ class Blendful:
     self.line_probs_slow = FirstOrderFilter(np.zeros(2), 3.0, DT_MDL)
     self.line_probs = FirstOrderFilter(np.zeros(2), 0.5, DT_MDL)
     self.usual_offset = FirstOrderFilter(0.0, 10.0, DT_MDL, initialized=False)
+    self.shoulder = FirstOrderFilter(0.0, SHOULDER_TAU, DT_MDL)  # 0-1, room to the right of the right line
     self.going_around = False
     self.since_turning = 0.0
     self.trust = 0.0
@@ -122,6 +139,7 @@ class Blendful:
       self.trust = self.line_trust = 0.0
       self.usual_offset.initialized = False
       self.lane_width.initialized = False
+      self.shoulder.x = 0.0
       self.going_around = False
     target = 0.0 if fading else self._target(model_output, v_ego, model_curvature)
     target = self.smooth = self.smooth + (target - self.smooth) * DT_MDL / (DT_MDL + np.interp(abs(model_curvature) * v_ego ** 2, [0.18, 0.53], [0.5, curve_smoothing(v_ego, abs(model_curvature) * v_ego ** 2)]))
@@ -130,6 +148,13 @@ class Blendful:
     k = self.curvature
     self.curvature = float(np.clip(target, max(k - release, -build) if k > 0 else k - build, min(k + release, build) if k < 0 else k + build))
     return self.curvature
+
+  def _shoulder_room(self, model_output: dict[str, np.ndarray], right: np.ndarray, at: float) -> float:
+    if 'road_edges' not in model_output or 'road_edges_stds' not in model_output:
+      return 0.0
+    room = np.interp(at, X_IDXS, model_output['road_edges'][0, 1, :, 0] - right)
+    std = np.interp(at, X_IDXS, model_output['road_edges_stds'][0, 1, :, 0])
+    return float(np.interp(room, SHOULDER_ROOM, [0.0, 1.0]) * np.interp(std, EDGE_STD, [1.0, 0.0]) * np.interp(self.r_prob, EDGE_LINE_PROB, [0.0, 1.0]))
 
   def _share_road(self, model_output: dict[str, np.ndarray], left: np.ndarray, center: np.ndarray, at: float, idx) -> np.ndarray:
     if 'road_edges' not in model_output or 'road_edges_stds' not in model_output:
@@ -189,7 +214,9 @@ class Blendful:
     l_var = stds[1, win] ** 2 / max(l_prob, 1e-4)
     r_var = stds[2, win] ** 2 / max(r_prob, 1e-4)
     center = (r_var * (lines[1, win] + half_width) + l_var * (lines[2, win] - half_width)) / (l_var + r_var)
-    shift = highway_right_shift(v_ego, self.lane_width.x, abs(model_curvature) * v_ego ** 2)
+    lat_accel = abs(model_curvature) * v_ego ** 2
+    shoulder = self.shoulder.update(self._shoulder_room(model_output, lines[2], 0.5 * lookahead))
+    shift = highway_right_shift(v_ego, self.lane_width.x, lat_accel) + shoulder_shift(v_ego, self.lane_width.x, lat_accel, shoulder)
     center = self._share_road(model_output, lines[1], center + shift, 0.5 * lookahead, win)
     weight = 1.0 / (l_var * r_var / (l_var + r_var) + POINT_STD ** 2)
 
