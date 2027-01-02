@@ -8,6 +8,7 @@ import numpy as np
 
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
+import openpilot.sunnypilot.modeld_v2.blendful as blendful
 from openpilot.sunnypilot.modeld_v2.blendful import Blendful, EDGE_MIN_HALF, SHOULDER_SHIFT, shoulder_shift, HIGHWAY_RIGHT_SHIFT, HIGHWAY_SHIFT_FAST, LET_GO_TRUST, highway_right_shift
 from openpilot.sunnypilot.modeld_v2.constants import ModelConstants
 
@@ -243,9 +244,20 @@ class TestBlendful(OpenpilotTestCase):
     return np.array([bf.update(f, v, True, 0.0) for _ in range(int(12 / DT_MDL))])[-1] * v ** 2
 
   def test_shoulder_shift_aims_further_right(self):
-    # Carnival fork: 54 mph with a shoulder: settles HIGHWAY_RIGHT_SHIFT + SHOULDER_SHIFT right of centre
-    assert abs(self._settled(1.5, offset=HIGHWAY_RIGHT_SHIFT + SHOULDER_SHIFT)) < 2e-3
-    assert self._settled(1.5, offset=HIGHWAY_RIGHT_SHIFT) > 5e-3
+    # Carnival fork: 54 mph with a shoulder: settles HIGHWAY_RIGHT_SHIFT + the shoulder shift right of centre.
+    # The shoulder shift is switched off (0.0 m); this keeps the rule itself tested at 0.20 m.
+    saved = blendful.SHOULDER_SHIFT
+    blendful.SHOULDER_SHIFT = 0.20
+    try:
+      assert abs(self._settled(1.5, offset=HIGHWAY_RIGHT_SHIFT + 0.20)) < 2e-3
+      assert self._settled(1.5, offset=HIGHWAY_RIGHT_SHIFT) > 5e-3
+    finally:
+      blendful.SHOULDER_SHIFT = saved
+
+  def test_shoulder_shift_is_switched_off(self):
+    # with a wide shoulder the van still settles on the highway shift alone
+    assert SHOULDER_SHIFT == 0.0
+    assert abs(self._settled(1.5, offset=HIGHWAY_RIGHT_SHIFT)) < 2e-3
 
   def test_shoulder_shift_needs_room_and_a_clear_edge(self):
     for kw in ({'room': 0.2}, {'room': 1.5, 'std': 0.9}):

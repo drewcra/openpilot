@@ -40,7 +40,12 @@ HIGHWAY_SHIFT_FAST_SPEEDS = (26.8, 29.5)  # m/s, 60 -> 66 mph
 # Closed-loop sim on 19 min of road, Dec 25-28: typical gap to the centre line on two-lane roads up 3-6 in (Dec 28
 # highway 25 -> 31 in, right line 16 -> 10 in), no change above 66 mph. 0.10 m gave only 1-3 in.
 # It does not know about cyclists, walkers or stopped cars on the shoulder.
-SHOULDER_SHIFT = 0.20  # m
+# Switched off (0.0) on 2027-01-01. With it the van rode 7-9 in from the right line on two-lane roads (routes 47, 4c, 4e)
+# and the van's own driver attention warning ("Consider taking a break") fired up to 24 times a drive: its attention
+# level falls fastest with the van's side within about 12 in of a line, and hardly at all beyond 16 in. Closed-loop sim
+# on five 54-59 mph stretches of those drives: gap to the right line 6-10 in -> 13-17 in, left line 34-39 -> 28-32 in.
+# Set it back to 0.20 to restore the shoulder shift.
+SHOULDER_SHIFT = 0.0  # m
 SHOULDER_LANE_WIDTHS = (2.75, 2.90)  # m
 SHOULDER_ROOM = (0.3, 0.6)  # m from the right line to the road edge: none below, full above
 SHOULDER_TAU = 2.0  # s, the seen edge jumps at driveways
