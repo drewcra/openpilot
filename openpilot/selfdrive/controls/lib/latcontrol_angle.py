@@ -18,7 +18,9 @@ STEER_ANGLE_SATURATION_THRESHOLD = 2.5  # Degrees
 # is steady, the driver is not steering and the speed is above 25 mph, and it can never add more than TRIM_MAX.
 # It follows the Blendful toggle, so switching Blendful off on the screen also switches this off (read at each start).
 TRIM_CARS = ("KIA_CARNIVAL_4TH_GEN",)
-TRIM_MAX = 0.8        # deg at the steering wheel
+# Raised from 0.8 on 2027-01-01: on the Jan 1 freeway drive (route 4d) the wheel sat 0.64 deg from what was sent and the
+# trim touched the 0.8 cap 1.4% of the time.
+TRIM_MAX = 1.2        # deg at the steering wheel
 TRIM_TAU = 2.0        # s
 TRIM_DEADZONE = 0.1   # deg, leaves sensor noise alone
 TRIM_ERR_CLIP = 0.5   # deg, one sample cannot pull harder than this
